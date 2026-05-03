@@ -1,0 +1,33 @@
+```
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Environment variables
+.env.local
+.env.production
+.env.development
+
+# Logs
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+
+# Prisma
+prisma/migrations/
+prisma/schema.prisma.bak
+
+# TypeScript
+*.tsbuildinfo
+```
