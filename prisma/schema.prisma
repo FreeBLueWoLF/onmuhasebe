@@ -1,0 +1,1039 @@
+// TurkRenk ERP - Prisma Schema
+// Türkiye Ön Muhasebe Odaklı ERP Sistemi
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS (Türkçe Değerler)
+// ============================================
+
+enum Role {
+  ADMIN
+  KULLANICI
+  MUHASEBE
+  SATIS
+  DEPO
+  YONETICI
+}
+
+enum Durum {
+  AKTIF
+  PASIF
+  SILINMIS
+}
+
+enum CariTur {
+  MUSTERI
+  TEDARIKCI
+  ALT_YUKLENICI
+}
+
+enum OdemeAliskanligi {
+  PESIN
+  KISMI
+  TAKSITLI
+}
+
+enum IslemTuru {
+  SATIS
+  TAHSILAT
+  ODEME
+  CEK
+  SENET
+  IADE
+  AVANS
+  MAAS
+  FATURA
+  SIPARIS
+}
+
+enum StokGrup {
+  KOMBI
+  MEKANIK
+  DOGALGAZ
+  SERVIS
+  ELEKTRIK
+  DIGER
+}
+
+enum StokIslem {
+  GIRIS
+  CIKIS
+  SAYIM
+  TRANSFER
+  FIRE
+}
+
+enum SgkDurum {
+  AKTIF
+  MALUL
+  EMEKLI
+  ISTEN_AYRILDI
+}
+
+enum KasaTuru {
+  NAKIT
+  POS
+  HAVALE
+  BANKA
+  CEK
+  SENET
+  KREDI_KARTI
+}
+
+enum IslemTuru2 {
+  GELIR
+  GIDER
+}
+
+enum ProjeTur {
+  INSAAT
+  MEKANIK
+  DOGALGAZ
+  ELEKTRIK
+  TAAHHUT
+}
+
+enum ProjeDurum {
+  HAZIRLIK
+  DEVAM
+  DURAKLATILDI
+  TAMAMLANDI
+  IPTAL
+}
+
+enum SiparisDurum {
+  TASLAK
+  ONAY_BEKLENIYOR
+  ONAYLANDI
+  REDDEDILDI
+  ISLEME_ALINDI
+  SEVK_EDILDI
+  TAMAMLANDI
+}
+
+enum FaturaTuru {
+  SATIS
+  ALIS
+  IADE
+  AVANS
+}
+
+enum CekSenetDurumu {
+  PORTFOYDE
+  TAHSIL_EDILDI
+  TAHSIL_BEKLENIYOR
+  PROTESTO
+  IBRAZE
+  ODENDI
+}
+
+// ============================================
+// KULLANICI VE YETKİLENDİRME
+// ============================================
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String    // bcrypt hash
+  ad            String
+  soyad         String
+  rol           Role      @default(KULLANICI)
+  durum         Durum     @default(AKTIF)
+  sonGiris      DateTime?
+  avatar        String?
+  telefon       String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  loglar        Log[]
+  olusturduguCari   CariKart[] @relation("CreatedBy")
+  olusturduguStok   StokKart[] @relation("StockCreatedBy")
+  olusturduguPersonel Personel[] @relation("CreatedBy")
+  
+  @@index([email])
+  @@index([rol])
+}
+
+model Log {
+  id          String   @id @default(uuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  islem       String   // CREATE, UPDATE, DELETE, LOGIN, LOGOUT
+  tablo       String   // CARİ, STOK, PERSONEL, vb.
+  kayitId     String?
+  eskiVeri    Json?
+  yeniVeri    Json?
+  ipAdres     String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  
+  @@index([userId])
+  @@index([tablo])
+  @@index([createdAt])
+}
+
+// ============================================
+// FİRMA TANIMLARI
+// ============================================
+
+model FirmaTanim {
+  id            String    @id @default(uuid())
+  unvan         String
+  ticariUnvan   String?
+  vergiDairesi  String
+  vergiNo       String    @unique
+  tckn          String?
+  adres         String
+  il            String
+  ilce          String
+  postaKodu     String?
+  telefon       String
+  faks          String?
+  email         String
+  webSitesi     String?
+  logo          String?   // Supabase Storage URL
+  aktifMi       Boolean   @default(true)
+  bankalar      FirmaBanka[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  @@index([vergiNo])
+}
+
+model FirmaBanka {
+  id            String    @id @default(uuid())
+  firmaId       String
+  firma         FirmaTanim @relation(fields: [firmaId], references: [id], onDelete: Cascade)
+  bankaAdi      String
+  subeAdi       String
+  subeKodu      String?
+  hesapNo       String
+  iban          String    @unique
+  paraBirimi    String    @default("TL")
+  aciklama      String?
+  createdAt     DateTime  @default(now())
+  
+  @@index([firmaId])
+}
+
+// ============================================
+// CARİ YÖNETİMİ
+// ============================================
+
+model CariKart {
+  id                String    @id @default(uuid())
+  kod               String    @unique // Otomatik: C-00001
+  ad                String
+  tur               CariTur   @default(MUSTERI)
+  vergiDairesi      String?
+  vergiNo           String?
+  tckn              String?
+  telefon           String?
+  telefon2          String?
+  email             String?
+  webSitesi         String?
+  adres             String?
+  il                String?
+  ilce              String?
+  postaKodu         String?
+  ulke              String    @default("Türkiye")
+  yetkiliAd         String?
+  yetkiliTelefon    String?
+  yetkiliEmail      String?
+  limit             Decimal   @default(0) @db.Decimal(18,2)
+  acilisBakiye      Decimal   @default(0) @db.Decimal(18,2)
+  bakiye            Decimal   @default(0) @db.Decimal(18,2)
+  riskSkoru         Int       @default(0)
+  odemeAliskanligi  OdemeAliskanligi @default(TAKSITLI)
+  odemeGunleri      Int       @default(30) // Vade günü
+  iskontoOrani      Decimal   @default(0) @db.Decimal(5,2)
+  kdvMuaf           Boolean   @default(false)
+  notlar            String?
+  etiketler         String[]  @default([])
+  durum             Durum     @default(AKTIF)
+  olusturanId       String?
+  olusturan         User?     @relation("CreatedBy", fields: [olusturanId], references: [id])
+  hareketler        CariHareket[]
+  siparisler        Siparis[]
+  faturalar         Fatura[]
+  cekler            CekSenet[]
+  teklifler         Teklif[]
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([kod])
+  @@index([tur])
+  @@index([durum])
+  @@index([ad])
+}
+
+model CariHareket {
+  id            String    @id @default(uuid())
+  cariId        String
+  cari          CariKart  @relation(fields: [cariId], references: [id], onDelete: Cascade)
+  tarih         DateTime  @default(now())
+  vadeTarihi    DateTime?
+  islemTuru     IslemTuru
+  borc          Decimal   @default(0) @db.Decimal(18,2)
+  alacak        Decimal   @default(0) @db.Decimal(18,2)
+  bakiye        Decimal   @db.Decimal(18,2)
+  aciklama      String?
+  evrakNo       String?
+  evrakTarihi   DateTime?
+  projeId       String?
+  proje         Proje?    @relation(fields: [projeId], references: [id])
+  kasaId        String?
+  kasa          KasaHareket? @relation(fields: [kasaId], references: [id])
+  bankaId       String?
+  banka         BankaHesap? @relation(fields: [bankaId], references: [id])
+  faturaId      String?
+  fatura        Fatura?   @relation(fields: [faturaId], references: [id])
+  siparisId     String?
+  siparis       Siparis?  @relation(fields: [siparisId], references: [id])
+  cekSenetId    String?
+  cekSenet      CekSenet? @relation(fields: [cekSenetId], references: [id])
+  dovizCinsi    String    @default("TL")
+  dovizKuru     Decimal   @default(1) @db.Decimal(18,6)
+  tlTutar       Decimal   @db.Decimal(18,2)
+  olusturan     String
+  iptalEdildi   Boolean   @default(false)
+  iptalNedeni   String?
+  iptalTarihi   DateTime?
+  createdAt     DateTime  @default(now())
+  
+  @@index([cariId, tarih])
+  @@index([islemTuru])
+  @@index([vadeTarihi])
+}
+
+// ============================================
+// STOK YÖNETİMİ
+// ============================================
+
+model StokKart {
+  id            String    @id @default(uuid())
+  kod           String    @unique // Otomatik: S-00001
+  ad            String
+  grup          StokGrup  @default(DIGER)
+  altGrup       String?
+  birim         String    @default("ADET") // ADET, KG, LT, MT, KUTU
+  barkod        String?   @unique
+  marka         String?
+  model         String?
+  aciklama      String?
+  alisFiyat     Decimal   @default(0) @db.Decimal(18,2)
+  satisFiyat    Decimal   @default(0) @db.Decimal(18,2)
+  kdvOran       Int       @default(20)
+  mevcutStok    Decimal   @default(0) @db.Decimal(18,4)
+  kritikStok    Decimal   @default(0) @db.Decimal(18,4)
+  maxStok       Decimal   @default(0) @db.Decimal(18,4)
+  rezervStok    Decimal   @default(0) @db.Decimal(18,4)
+  depoYeri      String?
+  rafNo         String?
+  resim         String?
+  garantiSuresi Int       @default(0) // Ay cinsinden
+  mensei        String    @default("Türkiye")
+  hsnKodu       String?   // Gümrük tarife kodu
+  durum         Durum     @default(AKTIF)
+  olusturanId   String?
+  olusturan     User?     @relation("StockCreatedBy", fields: [olusturanId], references: [id])
+  hareketler    StokHareket[]
+  siparisDetaylari SiparisDetay[]
+  faturaDetaylari  FaturaDetay[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  @@index([kod])
+  @@index([grup])
+  @@index([barkod])
+  @@index([ad])
+}
+
+model StokHareket {
+  id            String    @id @default(uuid())
+  stokId        String
+  stok          StokKart  @relation(fields: [stokId], references: [id], onDelete: Cascade)
+  tarih         DateTime  @default(now())
+  saat          String    @default("00:00")
+  islemTuru     StokIslem
+  miktar        Decimal   @db.Decimal(18,4)
+  birim         String    @default("ADET")
+  birimFiyat    Decimal   @default(0) @db.Decimal(18,2)
+  toplamTutar   Decimal   @default(0) @db.Decimal(18,2)
+  depo          String    @default("ANA_DEPO")
+  depoFrom      String?   // Transfer için kaynak depo
+  aciklama      String?
+  evrakNo       String?
+  cariId        String?
+  cari          CariKart? @relation(fields: [cariId], references: [id])
+  projeId       String?
+  proje         Proje?    @relation(fields: [projeId], references: [id])
+  faturaId      String?
+  fatura        Fatura?   @relation(fields: [faturaId], references: [id])
+  siparisId     String?
+  siparis       Siparis?  @relation(fields: [siparisId], references: [id])
+  personelId    String?
+  personel      Personel? @relation(fields: [personelId], references: [id])
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([stokId, tarih])
+  @@index([islemTuru])
+  @@index([depo])
+}
+
+// ============================================
+// SATIŞ VE SİPARİŞ YÖNETİMİ
+// ============================================
+
+model Siparis {
+  id            String        @id @default(uuid())
+  siparisNo     String        @unique // Otomatik: SIP-2024-00001
+  cariId        String
+  cari          CariKart      @relation(fields: [cariId], references: [id])
+  tarih         DateTime      @default(now())
+  vadeTarihi    DateTime?
+  teslimTarihi  DateTime?
+  durum         SiparisDurum  @default(TASLAK)
+  tipi          String        @default("SATIS") // SATIS veya ALIS
+  depo          String        @default("ANA_DEPO")
+  aciklama      String?
+  detaylar      SiparisDetay[]
+  toplamTutar   Decimal       @default(0) @db.Decimal(18,2)
+  kdvToplam     Decimal       @default(0) @db.Decimal(18,2)
+  iskontoTutar  Decimal       @default(0) @db.Decimal(18,2)
+  netTutar      Decimal       @default(0) @db.Decimal(18,2)
+  dovizCinsi    String        @default("TL")
+  dovizKuru     Decimal       @default(1) @db.Decimal(18,6)
+  odendiMi      Boolean       @default(false)
+  irsaliyeNo    String?
+  faturaNo      String?
+  projeId       String?
+  proje         Proje?        @relation(fields: [projeId], references: [id])
+  olusturan     String
+  onaylayan     String?
+  onayTarihi    DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  @@index([siparisNo])
+  @@index([cariId])
+  @@index([durum])
+  @@index([tarih])
+}
+
+model SiparisDetay {
+  id            String    @id @default(uuid())
+  siparisId     String
+  siparis       Siparis   @relation(fields: [siparisId], references: [id], onDelete: Cascade)
+  stokId        String
+  stok          StokKart  @relation(fields: [stokId], references: [id])
+  miktar        Decimal   @db.Decimal(18,4)
+  birim         String    @default("ADET")
+  birimFiyat    Decimal   @db.Decimal(18,2)
+  kdvOran       Int       @default(20)
+  iskontoOran   Decimal   @default(0) @db.Decimal(5,2)
+  tutar         Decimal   @db.Decimal(18,2)
+  kdvTutar      Decimal   @db.Decimal(18,2)
+  netTutar      Decimal   @db.Decimal(18,2)
+  aciklama      String?
+  teslimEdildi  Boolean   @default(false)
+  teslimMiktar  Decimal   @default(0) @db.Decimal(18,4)
+  createdAt     DateTime  @default(now())
+  
+  @@index([siparisId])
+  @@index([stokId])
+}
+
+// ============================================
+// FATURA YÖNETİMİ
+// ============================================
+
+model Fatura {
+  id            String        @id @default(uuid())
+  faturaNo      String        @unique // Otomatik: 2024/000001
+  belgeNo       String?       // E-Fatura UUID
+  cariId        String
+  cari          CariKart      @relation(fields: [cariId], references: [id])
+  tarih         DateTime      @default(now())
+  vadeTarihi    DateTime?
+  tur           FaturaTuru
+  tipi          String        @default("ELEKTRONIK") // ELEKTRONIK, KAGIT
+  aciklama      String?
+  detaylar      FaturaDetay[]
+  araToplam     Decimal       @default(0) @db.Decimal(18,2)
+  iskontoTutar  Decimal       @default(0) @db.Decimal(18,2)
+  kdvMatrah     Decimal       @default(0) @db.Decimal(18,2)
+  kdv1          Decimal       @default(0) @db.Decimal(18,2) // %1 KDV
+  kdv10         Decimal       @default(0) @db.Decimal(18,2) // %10 KDV
+  kdv20         Decimal       @default(0) @db.Decimal(18,2) // %20 KDV
+  kdvToplam     Decimal       @default(0) @db.Decimal(18,2)
+  oivToplam     Decimal       @default(0) @db.Decimal(18,2) // ÖİV
+  damgaVergisi  Decimal       @default(0) @db.Decimal(18,2)
+  toplamTutar   Decimal       @default(0) @db.Decimal(18,2)
+  netTutar      Decimal       @default(0) @db.Decimal(18,2)
+  dovizCinsi    String        @default("TL")
+  dovizKuru     Decimal       @default(1) @db.Decimal(18,6)
+  odendiMi      Boolean       @default(false)
+  eFaturaMi     Boolean       @default(false)
+  eFaturaDurum  String?       // Gonderildi, Kabul, Red
+  gonderimTarihi DateTime?
+  girisTarihi   DateTime?
+  siparisId     String?
+  siparis       Siparis?      @relation(fields: [siparisId], references: [id])
+  projeId       String?
+  proje         Proje?        @relation(fields: [projeId], references: [id])
+  hareketId     String?
+  hareket       CariHareket?  @relation(fields: [hareketId], references: [id])
+  olusturan     String
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  @@index([faturaNo])
+  @@index([cariId])
+  @@index([tur])
+  @@index([tarih])
+}
+
+model FaturaDetay {
+  id            String    @id @default(uuid())
+  faturaId      String
+  fatura        Fatura    @relation(fields: [faturaId], references: [id], onDelete: Cascade)
+  stokId        String
+  stok          StokKart  @relation(fields: [stokId], references: [id])
+  sirano        Int
+  aciklama      String
+  miktar        Decimal   @db.Decimal(18,4)
+  birim         String    @default("ADET")
+  birimFiyat    Decimal   @db.Decimal(18,2)
+  iskontoOran   Decimal   @default(0) @db.Decimal(5,2)
+  kdvOran       Int       @default(20)
+  tutar         Decimal   @db.Decimal(18,2)
+  iskontoTutar  Decimal   @db.Decimal(18,2)
+  kdvTutar      Decimal   @db.Decimal(18,2)
+  netTutar      Decimal   @db.Decimal(18,2)
+  createdAt     DateTime  @default(now())
+  
+  @@index([faturaId])
+  @@index([stokId])
+}
+
+// ============================================
+// FİNANS YÖNETİMİ (KASA/BANKA)
+// ============================================
+
+model KasaHareket {
+  id            String        @id @default(uuid())
+  kasaTuru      KasaTuru
+  tarih         DateTime      @default(now())
+  saat          String        @default("00:00")
+  islemTuru     IslemTuru2    // GELIR veya GIDER
+  tutar         Decimal       @db.Decimal(18,2)
+  aciklama      String?
+  evrakNo       String?
+  evrakTarihi   DateTime?
+  cariId        String?
+  cari          CariKart?     @relation(fields: [cariId], references: [id])
+  projeId       String?
+  proje         Proje?        @relation(fields: [projeId], references: [id])
+  faturaId      String?
+  fatura        Fatura?       @relation(fields: [faturaId], references: [id])
+  personelId    String?
+  personel      Personel?     @relation(fields: [personelId], references: [id])
+  bankaId       String?
+  banka         BankaHesap?   @relation(fields: [bankaId], references: [id])
+  dovizCinsi    String        @default("TL")
+  dovizKuru     Decimal       @default(1) @db.Decimal(18,6)
+  tlTutar       Decimal       @db.Decimal(18,2)
+  kategori      String?
+  altKategori   String?
+  etikenler     String[]      @default([])
+  olusturan     String
+  iptalEdildi   Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  
+  @@index([kasaTuru, tarih])
+  @@index([islemTuru])
+  @@index([cariId])
+}
+
+model BankaHesap {
+  id            String        @id @default(uuid())
+  kod           String        @unique
+  bankaAdi      String
+  subeAdi       String
+  subeKodu      String?
+  hesapNo       String
+  iban          String        @unique
+  hesapAdi      String
+  paraBirimi    String        @default("TL")
+  bakiye        Decimal       @default(0) @db.Decimal(18,2)
+  limit         Decimal       @default(0) @db.Decimal(18,2) // Kredi limiti
+  aciklama      String?
+  durum         Durum         @default(AKTIF)
+  hareketler    KasaHareket[]
+  cekler        CekSenet[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  @@index([kod])
+  @@index([iban])
+}
+
+// ============================================
+// ÇEK/SENET YÖNETİMİ
+// ============================================
+
+model CekSenet {
+  id            String            @id @default(uuid())
+  belgeNo       String            @unique
+  tur           String            // CEK veya SENET
+  cariId        String
+  cari          CariKart          @relation(fields: [cariId], references: [id])
+  bankaId       String?
+  banka         BankaHesap?       @relation(fields: [bankaId], references: [id])
+  tutar         Decimal           @db.Decimal(18,2)
+  dovizCinsi    String            @default("TL")
+  dovizKuru     Decimal           @default(1) @db.Decimal(18,6)
+  duzenlemeTarihi DateTime
+  vadeTarihi    DateTime
+  aciklama      String?
+  durum         CekSenetDurumu    @default(PORTFOYDE)
+  portfoyDurumu String            @default("ALACAK") // ALACAK veya BORC
+  ciroSayisi    Int               @default(0)
+  sonCiroTarih  DateTime?
+  tahsilTarihi  DateTime?
+  protestoTarihi DateTime?
+  ibrazTarihi   DateTime?
+  hareketId     String?
+  hareket       CariHareket?      @relation(fields: [hareketId], references: [id])
+  olusturan     String
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  
+  @@index([belgeNo])
+  @@index([cariId])
+  @@index([vadeTarihi])
+  @@index([durum])
+}
+
+// ============================================
+// PERSONEL YÖNETİMİ
+// ============================================
+
+model Personel {
+  id            String        @id @default(uuid())
+  sicilNo       String        @unique
+  tc            String        @unique
+  ad            String
+  soyad         String
+  telefon       String?
+  telefon2      String?
+  email         String?
+  adres         String?
+  il            String?
+  ilce          String?
+  departman     String?
+  pozisyon      String?
+  iseGiris      DateTime
+  istenCikis    DateTime?
+  sgkNo         String?
+  sgkDurum      SgkDurum      @default(AKTIF)
+  brutMaas      Decimal       @db.Decimal(18,2)
+  netMaas       Decimal       @db.Decimal(18,2)
+  bankaId       String?
+  banka         BankaHesap?   @relation(fields: [bankaId], references: [id])
+  bankaHesapNo  String?
+  resim         String?
+  ehliyetNo     String?
+  ehliyetTuru   String?
+  ehliyetTarih  DateTime?
+  pasaportNo    String?
+  pasaportTarih DateTime?
+  durum         Durum         @default(AKTIF)
+  notlar        String?
+  olusturanId   String?
+  olusturan     User?         @relation("CreatedBy", fields: [olusturanId], references: [id])
+  avanslar      Avans[]
+  izinler       Izin[]
+  bordrolar     Bordro[]
+  stokHareketleri StokHareket[]
+  kasaHareketleri KasaHareket[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  @@index([sicilNo])
+  @@index([tc])
+  @@index([departman])
+}
+
+model Avans {
+  id            String    @id @default(uuid())
+  personelId    String
+  personel      Personel  @relation(fields: [personelId], references: [id], onDelete: Cascade)
+  tarih         DateTime  @default(now())
+  tutar         Decimal   @db.Decimal(18,2)
+  aciklama      String?
+  odendiMi      Boolean   @default(false)
+  odemeTarihi   DateTime?
+  bordroyaYansidi Boolean @default(false)
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([personelId])
+}
+
+model Izin {
+  id            String    @id @default(uuid())
+  personelId    String
+  personel      Personel  @relation(fields: [personelId], references: [id], onDelete: Cascade)
+  tur           String    // YILLIK, HASTALIK, MAVZERET, UCRETSIZ
+  baslangic     DateTime
+  bitis         DateTime
+  gunSayisi     Int
+  aciklama      String?
+  durum         String    @default("BEKLEMEDE") // BEKLEMEDE, ONAYLANDI, REDDEDILDI
+  onaylayan     String?
+  onayTarihi    DateTime?
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([personelId])
+  @@index([baslangic])
+}
+
+model Bordro {
+  id            String    @id @default(uuid())
+  personelId    String
+  personel      Personel  @relation(fields: [personelId], references: [id], onDelete: Cascade)
+  yil           Int
+  ay            Int
+  donem         String    // Örn: 2024-01
+  brut          Decimal   @db.Decimal(18,2)
+  gunSayisi     Int       @default(30)
+  sgkTaban      Decimal   @db.Decimal(18,2)
+  sgkIsci       Decimal   @db.Decimal(18,2) // %14
+  sgkIsveren    Decimal   @db.Decimal(18,2) // %20.5
+  issizlikIsci  Decimal   @db.Decimal(18,2) // %1
+  issizlikIsveren Decimal @db.Decimal(18,2) // %2
+  gelirVergisi  Decimal   @db.Decimal(18,2)
+  damgaVergisi  Decimal   @db.Decimal(18,2)
+  kesintiler    Decimal   @db.Decimal(18,2)
+  avansKesinti  Decimal   @db.Decimal(18,2)
+  ekKazanclar   Decimal   @db.Decimal(18,2)
+  net           Decimal   @db.Decimal(18,2)
+  odendi        Boolean   @default(false)
+  odemeTarihi   DateTime?
+  bankaEkstresi Json?
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([personelId])
+  @@index([donem])
+  @@unique([personelId, yil, ay])
+}
+
+// ============================================
+// PROJE YÖNETİMİ
+// ============================================
+
+model Proje {
+  id            String        @id @default(uuid())
+  projeNo       String        @unique
+  ad            String
+  musteriId     String
+  musteri       CariKart      @relation(fields: [musteriId], references: [id])
+  ihaleBedeli   Decimal       @db.Decimal(18,2)
+  butce         Decimal       @db.Decimal(18,2)
+  baslangic     DateTime
+  bitis         DateTime?
+  teslimTarihi  DateTime?
+  yonetici      String
+  ekip          String[]      @default([])
+  tur           ProjeTur
+  durum         ProjeDurum    @default(HAZIRLIK)
+  yuzde         Decimal       @default(0) @db.Decimal(5,2) // Tamamlanma yüzdesi
+  aciklama      String?
+  maliyetler    ProjeMaliyet[]
+  gelirler      ProjeGelir[]
+  siparisler    Siparis[]
+  faturalar     Fatura[]
+  stokHareketleri StokHareket[]
+  kasaHareketleri KasaHareket[]
+  cariHareketleri CariHareket[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  @@index([projeNo])
+  @@index([musteriId])
+  @@index([durum])
+}
+
+model ProjeMaliyet {
+  id            String    @id @default(uuid())
+  projeId       String
+  proje         Proje     @relation(fields: [projeId], references: [id], onDelete: Cascade)
+  tarih         DateTime  @default(now())
+  tur           String    // MALZEME, ISCILIK, HİZMET, DIGER
+  aciklama      String
+  tutar         Decimal   @db.Decimal(18,2)
+  faturaNo      String?
+  cariId        String?
+  cari          CariKart? @relation(fields: [cariId], references: [id])
+  stokId        String?
+  stok          StokKart? @relation(fields: [stokId], references: [id])
+  personelId    String?
+  personel      Personel? @relation(fields: [personelId], references: [id])
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([projeId])
+  @@index([tarih])
+}
+
+model ProjeGelir {
+  id            String    @id @default(uuid())
+  projeId       String
+  proje         Proje     @relation(fields: [projeId], references: [id], onDelete: Cascade)
+  tarih         DateTime  @default(now())
+  aciklama      String
+  tutar         Decimal   @db.Decimal(18,2)
+  faturaNo      String?
+  cariId        String?
+  cari          CariKart? @relation(fields: [cariId], references: [id])
+  odendiMi      Boolean   @default(false)
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([projeId])
+  @@index([tarih])
+}
+
+// ============================================
+// TEKLİF VE SÖZLEŞME
+// ============================================
+
+model Teklif {
+  id            String        @id @default(uuid())
+  teklifNo      String        @unique
+  cariId        String
+  cari          CariKart      @relation(fields: [cariId], references: [id])
+  tarih         DateTime      @default(now())
+  gecerlilikTarihi DateTime?
+  durum         String        @default("TASLAK") // TASLAK, GONDERILDI, ONAYLANDI, REDDEDILDI
+  aciklama      String?
+  detaylar      TeklifDetay[]
+  araToplam     Decimal       @default(0) @db.Decimal(18,2)
+  iskontoTutar  Decimal       @default(0) @db.Decimal(18,2)
+  kdvToplam     Decimal       @default(0) @db.Decimal(18,2)
+  toplamTutar   Decimal       @default(0) @db.Decimal(18,2)
+  dovizCinsi    String        @default("TL")
+  dovizKuru     Decimal       @default(1) @db.Decimal(18,6)
+  notlar        String?
+  sipariseDonustu Boolean     @default(false)
+  siparisId     String?
+  olusturan     String
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  @@index([teklifNo])
+  @@index([cariId])
+  @@index([durum])
+}
+
+model TeklifDetay {
+  id            String    @id @default(uuid())
+  teklifId      String
+  teklif        Teklif    @relation(fields: [teklifId], references: [id], onDelete: Cascade)
+  stokId        String?
+  stok          StokKart? @relation(fields: [stokId], references: [id])
+  aciklama      String
+  miktar        Decimal   @db.Decimal(18,4)
+  birim         String    @default("ADET")
+  birimFiyat    Decimal   @db.Decimal(18,2)
+  kdvOran       Int       @default(20)
+  iskontoOran   Decimal   @default(0) @db.Decimal(5,2)
+  tutar         Decimal   @db.Decimal(18,2)
+  kdvTutar      Decimal   @db.Decimal(18,2)
+  netTutar      Decimal   @db.Decimal(18,2)
+  createdAt     DateTime  @default(now())
+  
+  @@index([teklifId])
+}
+
+// ============================================
+// ARAÇ TAKİP
+// ============================================
+
+model Arac {
+  id            String    @id @default(uuid())
+  plaka         String    @unique
+  marka         String
+  model         String
+  yil           Int
+  renk          String?
+  seriNo        String?   // Şasi numarası
+  motorNo       String?
+  ruhsatTarihi  DateTime?
+  muayeneTarihi DateTime?
+  sigortaTarihi DateTime?
+  kaskoTarihi   DateTime?
+  kilometre     Decimal   @default(0) @db.Decimal(18,0)
+  yakitTuru     String    @default("BENZIN") // BENZIN, DIZEL, LPG, ELEKTRIK
+  depoKapasitesi Decimal  @default(0) @db.Decimal(5,2)
+  sorumluPersonelId String?
+  sorumluPersonel Personel? @relation(fields: [sorumluPersonelId], references: [id])
+  durum         Durum     @default(AKTIF)
+  notlar        String?
+  yakitKayitlari YakitKayit[]
+  arizaKayitlari ArizaKayit[]
+  sigortaKayitlari SigortaKayit[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  @@index([plaka])
+}
+
+model YakitKayit {
+  id            String    @id @default(uuid())
+  aracId        String
+  arac          Arac      @relation(fields: [aracId], references: [id], onDelete: Cascade)
+  tarih         DateTime  @default(now())
+  kilometre     Decimal   @db.Decimal(18,0)
+  miktar        Decimal   @db.Decimal(5,2) // Litre
+  birimFiyat    Decimal   @db.Decimal(5,2)
+  toplamTutar   Decimal   @db.Decimal(18,2)
+  istasyon      String?
+  odemeYontemi  String?   // NAKIT, KART, FLOT
+  personelId    String?
+  personel      Personel? @relation(fields: [personelId], references: [id])
+  aciklama      String?
+  createdAt     DateTime  @default(now())
+  
+  @@index([aracId])
+  @@index([tarih])
+}
+
+model ArizaKayit {
+  id            String    @id @default(uuid())
+  aracId        String
+  arac          Arac      @relation(fields: [aracId], references: [id], onDelete: Cascade)
+  tarih         DateTime  @default(now())
+  kilometre     Decimal   @db.Decimal(18,0)
+  aciklama      String
+  yapilanIslem  String?
+  servisAdi     String?
+  tutar         Decimal   @default(0) @db.Decimal(18,2)
+  faturaNo      String?
+  sonrakiBakim  DateTime?
+  durum         String    @default("ACIK") // ACIK, KAPALI
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([aracId])
+}
+
+model SigortaKayit {
+  id            String    @id @default(uuid())
+  aracId        String
+  arac          Arac      @relation(fields: [aracId], references: [id], onDelete: Cascade)
+  tur           String    // TRAFIK, KASKO
+  sirket        String
+  poliçeNo      String
+  baslangic     DateTime
+  bitis         DateTime
+  prim          Decimal   @db.Decimal(18,2)
+  teminatlar    String?
+  odendiMi      Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  
+  @@index([aracId])
+}
+
+// ============================================
+// RAPORLAMA VE ANALİTİK
+// ============================================
+
+model RaporSablon {
+  id            String    @id @default(uuid())
+  ad            String
+  kod           String    @unique
+  tur           String    // CARİ, STOK, FINANS, PERSONEL, PROJE
+  aciklama      String?
+  parametreler  Json?     // Filtre alanları
+  kolonlar      Json?     // Görüntülenecek kolonlar
+  grafikTip     String?   // TABLO, GRAFIK, PASTA, CUBUK
+  varsayilan    Boolean   @default(false)
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([kod])
+  @@index([tur])
+}
+
+// ============================================
+// SİSTEM AYARLARI
+// ============================================
+
+model SistemAyari {
+  id            String    @id @default(uuid())
+  anahtar       String    @unique
+  deger         String?
+  tip           String    @default("STRING") // STRING, NUMBER, BOOLEAN, JSON
+  aciklama      String?
+  kategori      String?   // GENEL, MUHASEBE, STOK, PERSONEL, GÜVENLİK
+  degistirilebilir Boolean @default(true)
+  updatedAt     DateTime  @updatedAt
+  
+  @@index([kategori])
+}
+
+// ============================================
+// YEDEKLEME
+// ============================================
+
+model Yedek {
+  id            String    @id @default(uuid())
+  ad            String
+  dosyaYolu     String
+  boyut         Decimal   @db.Decimal(18,2) // MB
+  tur           String    // TAM, KISMİ
+  aciklama      String?
+  olusturan     String
+  createdAt     DateTime  @default(now())
+  
+  @@index([createdAt])
+}
+
+// ============================================
+// İL/İLÇE TANIMLARI (Türkiye)
+// ============================================
+
+model Il {
+  id            String    @id @default(uuid())
+  kod           Int       @unique // Plaka kodu
+  ad            String    @unique
+  bolge         String?
+  ilçeler       Ilce[]
+  
+  @@index([kod])
+}
+
+model Ilce {
+  id            String    @id @default(uuid())
+  ilId          String
+  il            Il        @relation(fields: [ilId], references: [id], onDelete: Cascade)
+  kod           Int
+  ad            String
+  postakodu     String?
+  
+  @@index([ilId])
+  @@unique([ilId, kod])
+}
